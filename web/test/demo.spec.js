@@ -2,7 +2,7 @@
 // and checks that the three.js viewer built the robot and received each trajectory.
 const { test, expect } = require('@playwright/test');
 
-const OUT = process.env.WEB_TEST_OUTPUT || '/work/wasm/build/web-test';
+const OUT = process.env.WEB_TEST_OUTPUT || require('node:path').resolve(__dirname, '../../build/web-test');
 const shot = (name) => `${OUT}/${test.info().project.name}-${name}.png`;
 
 test('plan in the browser and show the trajectory', async ({ page }) => {

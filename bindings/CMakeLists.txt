@@ -21,7 +21,7 @@ find_package(tesseract_visualization_threejs REQUIRED)
 find_package(jsoncpp REQUIRED)
 
 # Browser/worker module: replaces the node test flags from wasm-common.cmake
-set(SHARE /work/wasm/prefix/share)
+get_filename_component(SHARE "${CMAKE_CURRENT_SOURCE_DIR}/../prefix/share" ABSOLUTE)
 set(TESSERACT_WASM_PRELOAD
     ${SHARE}/tesseract/package.xml@/share/tesseract/package.xml
     ${SHARE}/tesseract/support/urdf@/share/tesseract/support/urdf

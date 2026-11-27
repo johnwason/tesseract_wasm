@@ -1,6 +1,9 @@
+const path = require('node:path');
 const { defineConfig } = require('@playwright/test');
 
-const out = process.env.WEB_TEST_OUTPUT || '/work/wasm/build/web-test';
+const W = path.resolve(__dirname, '../..');
+
+const out = process.env.WEB_TEST_OUTPUT || `${W}/build/web-test`;
 
 module.exports = defineConfig({
   testDir: __dirname,
@@ -12,9 +15,9 @@ module.exports = defineConfig({
   reporter: [['list']],
   // The site served with the isolation headers, and without them as on GitHub Pages
   webServer: [
-    { command: 'python3 /work/wasm/web/serve.py /work/wasm/build/web 8123', url: 'http://127.0.0.1:8123/index.html',
+    { command: `python3 ${W}/web/serve.py ${W}/build/web 8123`, url: 'http://127.0.0.1:8123/index.html',
       reuseExistingServer: false, timeout: 30000 },
-    { command: 'python3 /work/wasm/web/serve.py /work/wasm/build/web 8124 --no-isolation',
+    { command: `python3 ${W}/web/serve.py ${W}/build/web 8124 --no-isolation`,
       url: 'http://127.0.0.1:8124/index.html', reuseExistingServer: false, timeout: 30000 },
   ],
   projects: [

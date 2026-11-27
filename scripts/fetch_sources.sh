@@ -3,7 +3,7 @@
 # Networked step: ./podman.sh --net wasm/scripts/fetch_sources.sh
 # Rerunning resets each checkout to its pinned commit and reapplies its patch.
 set -euo pipefail
-W=/work/wasm
+W="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 mkdir -p $W/src
 
 fetch() { # dir url sha [patch]
@@ -18,11 +18,13 @@ fetch() { # dir url sha [patch]
   echo "$(basename "$d") @ ${3:0:10} ${4:+(+ $4)}"
 }
 
-# vcpkg (baseline in vcpkg-configuration.json must match)
-FULL_HISTORY=1 fetch $W/vcpkg https://github.com/microsoft/vcpkg.git ab382686cf11388a92ce46f4d306adb0c0993862
-# Version pins (overrides, baseline) are resolved from git history, so vcpkg needs a full clone
-[ "$(git -C $W/vcpkg rev-parse --is-shallow-repository)" = false ] || git -C $W/vcpkg fetch -q --unshallow origin
-[ -x $W/vcpkg/vcpkg ] || $W/vcpkg/bootstrap-vcpkg.sh -disableMetrics > /dev/null
+# vcpkg (baseline in vcpkg-configuration.json must match). SKIP_VCPKG=1 when something else provides it (CI).
+if [ -z "${SKIP_VCPKG:-}" ]; then
+  FULL_HISTORY=1 fetch $W/vcpkg https://github.com/microsoft/vcpkg.git ab382686cf11388a92ce46f4d306adb0c0993862
+  # Version pins (overrides, baseline) are resolved from git history, so vcpkg needs a full clone
+  [ "$(git -C $W/vcpkg rev-parse --is-shallow-repository)" = false ] || git -C $W/vcpkg fetch -q --unshallow origin
+  [ -x $W/vcpkg/vcpkg ] || $W/vcpkg/bootstrap-vcpkg.sh -disableMetrics > /dev/null
+fi
 
 S=$W/src
 fetch $S/ros_industrial_cmake_boilerplate https://github.com/ros-industrial/ros_industrial_cmake_boilerplate.git f6db7e152c7ca428e1c8388432cf61e82131f467

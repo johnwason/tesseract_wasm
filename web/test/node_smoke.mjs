@@ -1,8 +1,8 @@
 // Node smoke test for the embind module: node web/test/node_smoke.mjs <build dir>
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
-const dir = process.argv[2] || '/work/wasm/build/bindings';
+const dir = process.argv[2] || fileURLToPath(new URL('../../build/bindings', import.meta.url));
 const { default: createTesseract } = await import(pathToFileURL(path.join(dir, 'tesseract_wasm.mjs')).href);
 
 const t0 = performance.now();

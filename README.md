@@ -30,6 +30,8 @@ podman build -t localhost/tesseract-wasm-browser:latest -f Containerfile.browser
 
 `podman.sh` mounts this repository at `/work/wasm` in the build image. That's why script paths start with `wasm/`.
 
+The scripts find the repository from their own location, so they also run outside the container with the same toolchain on `PATH` (Emscripten 6.0.13, CMake 3.31, Ninja). The GitHub Pages workflow does this. It installs the vcpkg dependencies with [johnwason/vcpkg-action](https://github.com/johnwason/vcpkg-action) and sets `VCPKG_INSTALLED_DIR` to that action's install root.
+
 `build_all.sh` builds and installs the following into `prefix/`, in this order:
 1. ros_industrial_cmake_boilerplate, boost_plugin_loader and opw_kinematics
 2. tesseract
