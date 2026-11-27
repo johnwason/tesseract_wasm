@@ -31,12 +31,18 @@ jobs:
           podman build -t localhost/tesseract-wasm-browser:latest -f Containerfile.browser .
 
       # vcpkg binary packages and Emscripten's system library cache are the slow parts of a cold build
-      - name: Cache vcpkg binaries
-        uses: actions/cache@v4
+      # Restored and saved separately, so packages built before a failure are kept for the next run
+      - name: Restore vcpkg binaries
+        uses: actions/cache/restore@v4
         with:
           path: vcpkg_cache
-          key: vcpkg-${{ hashFiles('Containerfile', 'vcpkg.json', 'vcpkg-configuration.json', 'vcpkg_overlays/**', 'vcpkg_triplets/**') }}
-          restore-keys: vcpkg-
+          key: vcpkg-${{ hashFiles('Containerfile', 'vcpkg.json', 'vcpkg-configuration.json', 'vcpkg_overlays/**', 'vcpkg_triplets/**') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            vcpkg-${{ hashFiles('Containerfile', 'vcpkg.json', 'vcpkg-configuration.json', 'vcpkg_overlays/**', 'vcpkg_triplets/**') }}-
+            vcpkg-
+
+      - name: Mark restored vcpkg binaries
+        run: mkdir -p vcpkg_cache && touch vcpkg_cache.stamp
 
       - name: Cache Emscripten system libraries
         uses: actions/cache@v4
@@ -47,8 +53,26 @@ jobs:
       - name: Fetch sources and apply patches
         run: ./podman.sh --net wasm/scripts/fetch_sources.sh
 
+      # Retried for transient download errors; packages already built come from the binary cache
       - name: Install dependencies with vcpkg
-        run: ./podman.sh --net wasm/scripts/vcpkg_install.sh tesseract planning
+        run: |
+          for attempt in 1 2 3; do
+            ./podman.sh --net wasm/scripts/vcpkg_install.sh tesseract planning && exit 0
+            echo "vcpkg install attempt $attempt failed"; sleep 30
+          done
+          exit 1
+
+      - name: Check for new vcpkg binaries
+        id: vcpkg-new
+        if: always()
+        run: echo "count=$(find vcpkg_cache -type f -newer vcpkg_cache.stamp | wc -l)" >> "$GITHUB_OUTPUT"
+
+      - name: Save vcpkg binaries
+        if: always() && steps.vcpkg-new.outputs.count != '0'
+        uses: actions/cache/save@v4
+        with:
+          path: vcpkg_cache
+          key: vcpkg-${{ hashFiles('Containerfile', 'vcpkg.json', 'vcpkg-configuration.json', 'vcpkg_overlays/**', 'vcpkg_triplets/**') }}-${{ github.run_id }}-${{ github.run_attempt }}
 
       # Everything from here on runs without network access
       - name: Build

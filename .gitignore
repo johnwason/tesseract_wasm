@@ -13,3 +13,4 @@ prefix/
 # Spike outputs
 spike/**/*.js
 spike/**/*.wasm
+vcpkg_cache.stamp
