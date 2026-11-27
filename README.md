@@ -122,3 +122,7 @@ In the browser, use the `start…`/`jobDone`/`takeJobResult` calls. They plan on
 | tesseract_visualization_threejs | `bd63777250` |
 
 [`scripts/fetch_sources.sh`](scripts/fetch_sources.sh) has the full commit hashes.
+
+## License
+
+This repository is licensed under the [Apache License 2.0](LICENSE). The upstream projects it fetches and patches keep their own licenses: tesseract and tesseract_planning are Apache-2.0, BSD-2-Clause and BSD-3-Clause, and each dependency keeps its own license.
