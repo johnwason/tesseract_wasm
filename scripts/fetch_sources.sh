@@ -11,7 +11,7 @@ fetch() { # dir url sha [patch]
   [ -d "$d/.git" ] || git init -q "$d"
   git -C "$d" remote remove origin 2>/dev/null || true
   git -C "$d" remote add origin "$2"
-  git -C "$d" fetch -q --depth 1 origin "$3"
+  if [ -n "${FULL_HISTORY:-}" ]; then git -C "$d" fetch -q origin "$3"; else git -C "$d" fetch -q --depth 1 origin "$3"; fi
   git -C "$d" -c advice.detachedHead=false checkout -q -f "$3"
   git -C "$d" clean -qfd
   if [ -n "${4:-}" ]; then git -C "$d" apply "$W/patches/$4"; fi
@@ -19,7 +19,9 @@ fetch() { # dir url sha [patch]
 }
 
 # vcpkg (baseline in vcpkg-configuration.json must match)
-fetch $W/vcpkg https://github.com/microsoft/vcpkg.git ab382686cf11388a92ce46f4d306adb0c0993862
+FULL_HISTORY=1 fetch $W/vcpkg https://github.com/microsoft/vcpkg.git ab382686cf11388a92ce46f4d306adb0c0993862
+# Version pins (overrides, baseline) are resolved from git history, so vcpkg needs a full clone
+[ "$(git -C $W/vcpkg rev-parse --is-shallow-repository)" = false ] || git -C $W/vcpkg fetch -q --unshallow origin
 [ -x $W/vcpkg/vcpkg ] || $W/vcpkg/bootstrap-vcpkg.sh -disableMetrics > /dev/null
 
 S=$W/src
