@@ -1,0 +1,152 @@
+diff --git a/examples/CMakeLists.txt b/examples/CMakeLists.txt
+index 84e7b1442b..480bb10195 100644
+--- a/examples/CMakeLists.txt
++++ b/examples/CMakeLists.txt
+@@ -1,7 +1,6 @@
+ find_package(tesseract REQUIRED COMPONENTS environment collision)
+ find_package(trajopt_sqp REQUIRED)
+ find_package(trajopt_ifopt REQUIRED)
+-find_package(PCL REQUIRED COMPONENTS common)
+ 
+ list(APPEND SUPPORTED_COMPONENTS examples)
+ 
+@@ -30,14 +29,12 @@ target_link_libraries(
+          trajopt::trajopt_sqp
+          trajopt::trajopt_ifopt
+          tesseract::task_composer
+-         tesseract::task_composer_planning_nodes
+-  PRIVATE ${PCL_LIBRARIES})
++         tesseract::task_composer_planning_nodes)
+ target_compile_options(examples PUBLIC ${TESSERACT_COMPILE_OPTIONS})
+ target_clang_tidy(examples ARGUMENTS ${TESSERACT_CLANG_TIDY_ARGS} ENABLE ${TESSERACT_ENABLE_CLANG_TIDY})
+ target_cxx_version(examples PUBLIC VERSION ${TESSERACT_CXX_VERSION})
+ target_include_directories(examples PUBLIC "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>"
+                                            "$<INSTALL_INTERFACE:include>")
+-target_include_directories(examples PRIVATE ${PCL_INCLUDE_DIRS})
+ 
+ macro(add_example example_name example_file)
+   add_executable(${example_name} ${example_file})
+@@ -103,7 +100,6 @@ if(TESSERACT_PACKAGE)
+     DESCRIPTION "Tesseract planning examples"
+     LINUX_DEPENDS
+       "libspdlog-dev"
+-      "libpcl-dev"
+       "${TESSERACT_PACKAGE_PREFIX}tesseract-common"
+       "${TESSERACT_PACKAGE_PREFIX}tesseract-planning-command-language"
+       "${TESSERACT_PACKAGE_PREFIX}tesseract-planning-motion-planners-core"
+@@ -112,7 +108,6 @@ if(TESSERACT_PACKAGE)
+       "${TESSERACT_PACKAGE_PREFIX}trajopt-ifopt"
+     WINDOWS_DEPENDS
+       "spdlog"
+-      "pcl"
+       "${TESSERACT_PACKAGE_PREFIX}tesseract-common"
+       "${TESSERACT_PACKAGE_PREFIX}tesseract-planning-command-language"
+       "${TESSERACT_PACKAGE_PREFIX}tesseract-planning-motion-planners-core"
+diff --git a/examples/src/basic_cartesian_example.cpp b/examples/src/basic_cartesian_example.cpp
+index 39b90e0b59..d8830a6ed2 100644
+--- a/examples/src/basic_cartesian_example.cpp
++++ b/examples/src/basic_cartesian_example.cpp
+@@ -23,8 +23,7 @@
+  */
+ #include <tesseract/common/macros.h>
+ TESSERACT_COMMON_IGNORE_WARNINGS_PUSH
+-#include <pcl/point_cloud.h>
+-#include <pcl/point_types.h>
++#include <vector>
+ #include <tesseract/common/logging.h>
+ #include <trajopt_common/collision_types.h>
+ TESSERACT_COMMON_IGNORE_WARNINGS_POP
+@@ -86,19 +85,33 @@ static const std::string TRAJOPT_DEFAULT_NAMESPACE = "TrajOptMotionPlannerTask";
+ 
+ namespace tesseract::examples
+ {
++namespace
++{
++/** @brief Minimal point cloud satisfying tesseract::geometry::createOctree (avoids a PCL dependency) */
++struct ExamplePoint
++{
++  float x, y, z;
++};
++struct ExamplePointCloud
++{
++  std::vector<ExamplePoint> points;
++  void push_back(const ExamplePoint& p) { points.push_back(p); }
++};
++}  // namespace
++
+ Command::Ptr addPointCloud()
+ {
+   // Create octomap and add it to the local environment
+-  pcl::PointCloud<pcl::PointXYZ> full_cloud;
++  ExamplePointCloud full_cloud;
+   double delta = 0.05;
+   auto length = static_cast<int>(1 / delta);
+ 
+   for (int x = 0; x < length; ++x)
+     for (int y = 0; y < length; ++y)
+       for (int z = 0; z < length; ++z)
+-        full_cloud.push_back(pcl::PointXYZ(-0.5F + static_cast<float>(x * delta),
++        full_cloud.push_back(ExamplePoint{ -0.5F + static_cast<float>(x * delta),
+                                            -0.5F + static_cast<float>(y * delta),
+-                                           -0.5F + static_cast<float>(z * delta)));
++                                           -0.5F + static_cast<float>(z * delta) });
+ 
+   //  sensor_msgs::PointCloud2 pointcloud_msg;
+   //  pcl::toROSMsg(full_cloud, pointcloud_msg);
+diff --git a/motion_planners/ompl/src/utils.cpp b/motion_planners/ompl/src/utils.cpp
+index 42f340d095..8ebfc5e348 100644
+--- a/motion_planners/ompl/src/utils.cpp
++++ b/motion_planners/ompl/src/utils.cpp
+@@ -49,7 +49,7 @@ Eigen::Map<Eigen::VectorXd> RealVectorStateSpaceExtractor(const ompl::base::Stat
+ {
+   assert(dynamic_cast<const ompl::base::RealVectorStateSpace::StateType*>(s1) != nullptr);
+   const auto* s = s1->template as<ompl::base::RealVectorStateSpace::StateType>();
+-  return Eigen::Map<Eigen::VectorXd>{ s->values, dimension };
++  return Eigen::Map<Eigen::VectorXd>{ s->values, static_cast<Eigen::Index>(dimension) };
+ }
+ 
+ #ifndef OMPL_LESS_1_4_0
+diff --git a/task_composer/examples/task_composer_example.cpp b/task_composer/examples/task_composer_example.cpp
+index e64b73386a..4ad120b83b 100644
+--- a/task_composer/examples/task_composer_example.cpp
++++ b/task_composer/examples/task_composer_example.cpp
+@@ -120,6 +120,14 @@ int main()
+   task_composer.addEdges(task1_id, { task2_id });
+   task_composer.addEdges(task2_id, { task3_id });
+ 
++  // Graphs run with their own data storage; only mapped keys are copied in and out
++  TaskComposerPortMap graph_inputs;
++  for (const auto* key : { "a", "b", "c", "d" })
++    graph_inputs.set(key, key);
++  TaskComposerPortMap graph_outputs;
++  graph_outputs.set("task3_output", "task3_output");
++  task_composer.setPortMappings(graph_inputs, graph_outputs);
++
+   tesseract::common::GeneralResourceLocator locator;
+   auto resource = locator.locateResource("package://tesseract_planning/task_composer/config/"
+                                          "task_composer_plugins.yaml");
+diff --git a/task_composer/examples/task_composer_trajopt_example.cpp b/task_composer/examples/task_composer_trajopt_example.cpp
+index 52115489f0..34a45b47ca 100644
+--- a/task_composer/examples/task_composer_trajopt_example.cpp
++++ b/task_composer/examples/task_composer_trajopt_example.cpp
+@@ -59,7 +59,7 @@ int main()
+ 
+   // Create trajopt pipeline
+   TaskComposerNode::UPtr task = factory.createTaskComposerNode("TrajOptPipeline");
+-  const std::string input_key = task->getInputPortMappings().single("program");
++  const std::string input_key = task->getInputPortMappings().single("planning_input");
+   const std::string output_key = task->getOutputPortMappings().single("program");
+ 
+   // Define profiles
+diff --git a/task_composer/test/CMakeLists.txt b/task_composer/test/CMakeLists.txt
+index 3e8a1d2487..80bef3e72a 100644
+--- a/task_composer/test/CMakeLists.txt
++++ b/task_composer/test/CMakeLists.txt
+@@ -1,6 +1,6 @@
+ find_package(trajopt REQUIRED)
+ 
+-if(NOT WIN32)
++if(NOT WIN32 AND NOT EMSCRIPTEN)
+   find_package(tcmalloc_minimal REQUIRED)
+   set(TESSERACT_TCMALLOC_LIB tcmalloc::tcmalloc_minimal)
+ endif()

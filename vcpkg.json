@@ -1,0 +1,75 @@
+{
+  "name": "tesseract-wasm-deps",
+  "version-string": "0.1.0",
+  "dependencies": [],
+  "features": {
+    "tesseract": {
+      "description": "Dependencies of the tesseract libraries",
+      "dependencies": [
+        "eigen3",
+        "spdlog",
+        "fmt",
+        "cereal",
+        "tinyxml2",
+        "yaml-cpp",
+        "console-bridge",
+        {
+          "name": "bullet3",
+          "default-features": false,
+          "features": [
+            "double-precision",
+            "rtti"
+          ]
+        },
+        {
+          "name": "ccd",
+          "features": [
+            "double-precision"
+          ]
+        },
+        "fcl",
+        "octomap",
+        {
+          "name": "assimp",
+          "default-features": false
+        },
+        "orocos-kdl",
+        "boost-filesystem",
+        "boost-program-options",
+        "boost-graph",
+        {
+          "name": "boost-stacktrace",
+          "default-features": false
+        },
+        "boost-format",
+        "boost-dll",
+        "boost-algorithm",
+        "boost-uuid",
+        "gtest",
+        {
+          "name": "boost-iostreams",
+          "default-features": false
+        }
+      ]
+    },
+    "planning": {
+      "description": "Dependencies of tesseract_planning (motion planners, time parameterization, task composer)",
+      "dependencies": [
+        "benchmark",
+        "osqp",
+        "osqp-eigen",
+        "jsoncpp",
+        "ompl",
+        "ruckig",
+        "taskflow",
+        "boost-serialization",
+        {
+          "name": "tesseract-wasm-deps",
+          "features": [
+            "tesseract"
+          ]
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,280 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 03e4be4..dbb6c25 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -40,6 +40,10 @@ target_include_directories(${PROJECT_NAME} PUBLIC "$<BUILD_INTERFACE:${CMAKE_CUR
+                                                   "$<INSTALL_INTERFACE:include>")
+ target_link_libraries(${PROJECT_NAME} PUBLIC Boost::boost Boost::filesystem ${CMAKE_DL_LIBS})
+ target_compile_definitions(${PROJECT_NAME} PUBLIC ${COMPILE_DEFINITIONS})
++option(BOOST_PLUGIN_LOADER_STATIC "Resolve plugins from a link-time registry instead of shared libraries" OFF)
++if(EMSCRIPTEN OR BOOST_PLUGIN_LOADER_STATIC)
++  target_compile_definitions(${PROJECT_NAME} PUBLIC BOOST_PLUGIN_LOADER_STATIC)
++endif()
+ target_cxx_version(${PROJECT_NAME} PUBLIC VERSION 17)
+ target_clang_tidy(${PROJECT_NAME} ENABLE ${ENABLE_CLANG_TIDY})
+ target_code_coverage(
+diff --git a/include/boost_plugin_loader/macros.h b/include/boost_plugin_loader/macros.h
+index 9958d22..4669287 100644
+--- a/include/boost_plugin_loader/macros.h
++++ b/include/boost_plugin_loader/macros.h
+@@ -21,10 +21,20 @@
+ 
+ #include <boost/dll/alias.hpp>
+ 
++#ifdef BOOST_PLUGIN_LOADER_STATIC
++#include <boost_plugin_loader/static_registry.h>
++/** @brief Static mode: define the plugin object and register it in the link-time registry */
++#define EXPORT_CLASS_SECTIONED(DERIVED_CLASS, ALIAS, SECTION)                                                          \
++  extern "C" DERIVED_CLASS ALIAS;                                                                                      \
++  DERIVED_CLASS ALIAS;                                                                                                 \
++  static const bool boost_plugin_loader_static_reg_##ALIAS =                                                           \
++      ::boost_plugin_loader::static_registry::add(&ALIAS, #ALIAS, #SECTION);
++#else
+ /** @brief Exports a class with an alias name under the "section" namespace */
+ #define EXPORT_CLASS_SECTIONED(DERIVED_CLASS, ALIAS, SECTION)                                                          \
+   extern "C" BOOST_SYMBOL_EXPORT DERIVED_CLASS ALIAS;                                                                  \
+   BOOST_DLL_SECTION(SECTION, read) BOOST_DLL_SELECTANY DERIVED_CLASS ALIAS;
++#endif
+ 
+ #define PLUGIN_ANCHOR_DECL(ANCHOR_NAME) const void* ANCHOR_NAME();  // NOLINT
+ 
+diff --git a/include/boost_plugin_loader/plugin_loader.hpp b/include/boost_plugin_loader/plugin_loader.hpp
+index ef7bd78..434ffbc 100644
+--- a/include/boost_plugin_loader/plugin_loader.hpp
++++ b/include/boost_plugin_loader/plugin_loader.hpp
+@@ -32,6 +32,9 @@
+ #include <boost_plugin_loader/plugin_loader.h>
+ #include <boost_plugin_loader/utils.h>
+ 
++#ifdef BOOST_PLUGIN_LOADER_STATIC
++#include <boost_plugin_loader/static_registry.h>
++#endif
+ namespace boost_plugin_loader
+ {
+ /**
+@@ -272,6 +275,28 @@ PluginLoader::reportError(std::ostream& msg, const std::string& plugin_name, boo
+ template <class PluginBase>
+ std::shared_ptr<PluginBase> PluginLoader::createInstance(const std::string& plugin_name) const
+ {
++#ifdef BOOST_PLUGIN_LOADER_STATIC
++  if (PluginBase* p = static_registry::get<PluginBase>(plugin_name))
++  {
++    if constexpr (has_getSection<PluginBase>::value)
++    {
++      if (static_registry::section(plugin_name) != PluginBase::getSection())
++        throw PluginLoaderException("Static plugin '" + plugin_name + "' is not in section '" +
++                                    PluginBase::getSection() + "'");
++    }
++    return std::shared_ptr<PluginBase>(p, [](PluginBase*) {});
++  }
++  std::stringstream static_msg;
++  static_msg << "Failed to create static plugin instance '" << plugin_name << "' of type '"
++      << boost::core::demangle(typeid(PluginBase).name()) << "' (not linked into this executable)\n";
++  if constexpr (has_getSection<PluginBase>::value)
++  {
++    static_msg << "Available plugins of this type:\n";
++    for (const auto& n : static_registry::plugins(PluginBase::getSection()))
++      static_msg << "    - " << n << "\n";
++  }
++  throw PluginLoaderException(static_msg.str());
++#endif
+   // Check for environment variable for plugin definitions
+   const std::vector<std::string> library_names = getAllLibraryNames(search_libraries_env, search_libraries);
+   if (library_names.empty())
+@@ -300,6 +325,9 @@ std::shared_ptr<PluginBase> PluginLoader::createInstance(const std::string& plug
+ 
+ bool PluginLoader::isPluginAvailable(const std::string& plugin_name) const
+ {
++#ifdef BOOST_PLUGIN_LOADER_STATIC
++  return static_registry::has(plugin_name);
++#endif
+   // Check for environment variable for plugin definitions
+   const std::vector<std::string> library_names = getAllLibraryNames(search_libraries_env, search_libraries);
+   if (library_names.empty())
+@@ -327,6 +355,9 @@ PluginLoader::getAvailablePlugins() const
+ 
+ std::vector<std::string> PluginLoader::getAvailablePlugins(const std::string& section) const
+ {
++#ifdef BOOST_PLUGIN_LOADER_STATIC
++  return static_registry::plugins(section);
++#endif
+   // Check for environment variable for plugin definitions
+   const std::vector<std::string> library_names = getAllLibraryNames(search_libraries_env, search_libraries);
+   if (library_names.empty())
+@@ -354,6 +385,9 @@ std::vector<std::string> PluginLoader::getAvailablePlugins(const std::string& se
+ 
+ std::vector<LibraryLifetimeToken> PluginLoader::acquireLibraryLifetimeTokens() const
+ {
++#ifdef BOOST_PLUGIN_LOADER_STATIC
++  return {};
++#endif
+   // Check for environment variable for plugin definitions
+   const std::vector<std::string> library_names = getAllLibraryNames(search_libraries_env, search_libraries);
+   if (library_names.empty())
+@@ -382,6 +416,9 @@ std::vector<LibraryLifetimeToken> PluginLoader::acquireLibraryLifetimeTokens() c
+ 
+ std::vector<std::string> PluginLoader::getAvailableSections(bool include_hidden) const
+ {
++#ifdef BOOST_PLUGIN_LOADER_STATIC
++  return static_registry::sections(include_hidden);
++#endif
+   // Check for environment variable for plugin definitions
+   const std::vector<std::string> library_names = getAllLibraryNames(search_libraries_env, search_libraries);
+   if (library_names.empty())
+diff --git a/include/boost_plugin_loader/static_registry.h b/include/boost_plugin_loader/static_registry.h
+new file mode 100644
+index 0000000..5457c54
+--- /dev/null
++++ b/include/boost_plugin_loader/static_registry.h
+@@ -0,0 +1,135 @@
++/**
++ * @file static_registry.h
++ * @brief Link-time (static) plugin registry used when BOOST_PLUGIN_LOADER_STATIC is defined
++ *        (e.g. WebAssembly/Emscripten, where dlopen + ELF sections are unavailable).
++ *
++ * EXPORT_CLASS_SECTIONED defines the plugin object and registers it here during static
++ * initialization. The PluginLoader then resolves plugins from this registry instead of
++ * searching shared libraries. Library names/search paths are ignored.
++ */
++#ifndef BOOST_PLUGIN_LOADER_STATIC_REGISTRY_H
++#define BOOST_PLUGIN_LOADER_STATIC_REGISTRY_H
++
++#include <map>
++#include <memory>
++#include <algorithm>
++#include <mutex>
++#include <string>
++#include <vector>
++
++namespace boost_plugin_loader
++{
++namespace static_registry
++{
++/** @brief Type-erased pointer to a registered plugin object. Casting uses throw/catch so that the
++ * derived-to-base conversion is performed by the C++ runtime for any inheritance layout. */
++struct Holder
++{
++  virtual ~Holder() = default;
++  virtual void throwPointer() const = 0;
++  std::string section;
++};
++
++template <class Derived>
++struct TypedHolder : Holder
++{
++  Derived* object{ nullptr };
++  void throwPointer() const override { throw object; }
++};
++
++struct Registry
++{
++  std::mutex mutex;
++  std::map<std::string, std::unique_ptr<Holder>> entries;  // alias -> holder
++};
++
++inline Registry& instance()
++{
++  static Registry r;
++  return r;
++}
++
++template <class Derived>
++inline bool add(Derived* object, const char* alias, const char* section)
++{
++  auto h = std::make_unique<TypedHolder<Derived>>();
++  h->object = object;
++  h->section = section;
++  Registry& r = instance();
++  std::scoped_lock lock(r.mutex);
++  r.entries[alias] = std::move(h);
++  return true;
++}
++
++/** @brief Returns the registered object as Base*, or nullptr if missing or not convertible */
++template <class Base>
++inline Base* get(const std::string& alias)
++{
++  const Holder* h = nullptr;
++  {
++    Registry& r = instance();
++    std::scoped_lock lock(r.mutex);
++    auto it = r.entries.find(alias);
++    if (it == r.entries.end())
++      return nullptr;
++    h = it->second.get();
++  }
++  try
++  {
++    h->throwPointer();
++  }
++  catch (Base* p)
++  {
++    return p;
++  }
++  catch (...)
++  {
++  }
++  return nullptr;
++}
++
++inline bool has(const std::string& alias)
++{
++  Registry& r = instance();
++  std::scoped_lock lock(r.mutex);
++  return r.entries.count(alias) > 0;
++}
++
++inline std::string section(const std::string& alias)
++{
++  Registry& r = instance();
++  std::scoped_lock lock(r.mutex);
++  auto it = r.entries.find(alias);
++  return it == r.entries.end() ? std::string() : it->second->section;
++}
++
++inline std::vector<std::string> plugins(const std::string& section)
++{
++  std::vector<std::string> out;
++  Registry& r = instance();
++  std::scoped_lock lock(r.mutex);
++  for (const auto& kv : r.entries)
++    if (kv.second->section == section)
++      out.push_back(kv.first);
++  return out;
++}
++
++inline std::vector<std::string> sections(bool include_hidden)
++{
++  std::vector<std::string> out;
++  Registry& r = instance();
++  std::scoped_lock lock(r.mutex);
++  for (const auto& kv : r.entries)
++  {
++    const std::string& s = kv.second->section;
++    if (!include_hidden && !s.empty() && s[0] == '.')
++      continue;
++    if (std::find(out.begin(), out.end(), s) == out.end())
++      out.push_back(s);
++  }
++  return out;
++}
++}  // namespace static_registry
++}  // namespace boost_plugin_loader
++
++#endif  // BOOST_PLUGIN_LOADER_STATIC_REGISTRY_H
+diff --git a/src/utils.cpp b/src/utils.cpp
+index 5ee4f45..c292f62 100644
+--- a/src/utils.cpp
++++ b/src/utils.cpp
+@@ -165,6 +165,11 @@ std::vector<std::string> getAllLibraryNames(const std::string& search_libraries_
+ 
+ void addSymbolLibraryToSearchLibrariesEnv(const void* symbol_ptr, const std::string& search_libraries_env)
+ {
++#ifdef BOOST_PLUGIN_LOADER_STATIC
++  (void)symbol_ptr;
++  (void)search_libraries_env;
++  return;  // plugins are linked statically; nothing to locate
++#endif
+   std::string env_var_str;
+   char* env_var = std::getenv(search_libraries_env.c_str());
+   if (env_var != nullptr)

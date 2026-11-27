@@ -1,0 +1,13 @@
+# wasm shim: vcpkg's static osqp only exports osqp::osqpstatic; trajopt links osqp::osqp.
+set(_osqp_args)
+if(osqp_FIND_VERSION)
+  list(APPEND _osqp_args ${osqp_FIND_VERSION})
+endif()
+if(osqp_FIND_QUIETLY)
+  list(APPEND _osqp_args QUIET)
+endif()
+find_package(osqp ${_osqp_args} CONFIG)
+if(osqp_FOUND AND TARGET osqp::osqpstatic AND NOT TARGET osqp::osqp)
+  add_library(osqp::osqp INTERFACE IMPORTED)
+  set_property(TARGET osqp::osqp PROPERTY INTERFACE_LINK_LIBRARIES osqp::osqpstatic)
+endif()

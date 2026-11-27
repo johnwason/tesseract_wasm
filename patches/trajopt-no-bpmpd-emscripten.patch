@@ -1,0 +1,13 @@
+diff --git a/trajopt_sco/CMakeLists.txt b/trajopt_sco/CMakeLists.txt
+index 7db2cbfd..37441381 100644
+--- a/trajopt_sco/CMakeLists.txt
++++ b/trajopt_sco/CMakeLists.txt
+@@ -70,7 +70,7 @@ set(SCO_SOURCE_FILES
+     src/modeling_utils.cpp
+     src/num_diff.cpp)
+ 
+-if(NOT APPLE AND NOT WIN32)
++if(NOT APPLE AND NOT WIN32 AND NOT EMSCRIPTEN) # BPMPD is a prebuilt x86 Linux binary
+   execute_process(COMMAND uname -p OUTPUT_VARIABLE CMAKE_SYSTEM_NAME2)
+   if(NOT
+      CMAKE_SYSTEM_NAME2

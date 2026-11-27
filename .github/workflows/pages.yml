@@ -1,0 +1,100 @@
+name: Build and deploy to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
+
+      - name: Build container images
+        run: |
+          podman build -t localhost/tesseract-wasm-build:latest -f Containerfile .
+          podman build -t localhost/tesseract-wasm-browser:latest -f Containerfile.browser .
+
+      # vcpkg binary packages and Emscripten's system library cache are the slow parts of a cold build
+      - name: Cache vcpkg binaries
+        uses: actions/cache@v4
+        with:
+          path: vcpkg_cache
+          key: vcpkg-${{ hashFiles('Containerfile', 'vcpkg.json', 'vcpkg-configuration.json', 'vcpkg_overlays/**', 'vcpkg_triplets/**') }}
+          restore-keys: vcpkg-
+
+      - name: Cache Emscripten system libraries
+        uses: actions/cache@v4
+        with:
+          path: .emcache
+          key: emcache-${{ hashFiles('Containerfile') }}
+
+      - name: Fetch sources and apply patches
+        run: ./podman.sh --net wasm/scripts/fetch_sources.sh
+
+      - name: Install dependencies with vcpkg
+        run: ./podman.sh --net wasm/scripts/vcpkg_install.sh tesseract planning
+
+      # Everything from here on runs without network access
+      - name: Build
+        run: ./podman.sh bash -c 'WASM_TESTS=OFF wasm/scripts/build_all.sh'
+
+      - name: Node smoke test
+        run: ./podman.sh node wasm/web/test/node_smoke.mjs
+
+      - name: Browser test
+        run: TESSERACT_WASM_IMAGE=localhost/tesseract-wasm-browser:latest ./podman.sh wasm/scripts/test_browser.sh
+
+      - name: Upload test screenshots
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: browser-test
+          path: build/web-test
+          retention-days: 7
+
+      - name: Upload logs
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: logs
+          path: |
+            build/**/*.log
+            build/vcpkg-buildtrees/**/*.log
+          retention-days: 7
+
+      - name: Upload Pages artifact
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: build/web
+
+  deploy:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/configure-pages@v6
+      - id: deployment
+        uses: actions/deploy-pages@v5

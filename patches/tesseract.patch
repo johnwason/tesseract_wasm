@@ -1,0 +1,211 @@
+diff --git a/collision/vhacd/include/tesseract/collision/vhacd/convex_decomposition_vhacd.h b/collision/vhacd/include/tesseract/collision/vhacd/convex_decomposition_vhacd.h
+index 94fbbb7f..198a3228 100644
+--- a/collision/vhacd/include/tesseract/collision/vhacd/convex_decomposition_vhacd.h
++++ b/collision/vhacd/include/tesseract/collision/vhacd/convex_decomposition_vhacd.h
+@@ -24,8 +24,6 @@
+ #ifndef TESSERACT_COLLISION_CONVEX_DECOMPOSITION_VHACD_H
+ #define TESSERACT_COLLISION_CONVEX_DECOMPOSITION_VHACD_H
+ 
+-#define ENABLE_VHACD_IMPLEMENTATION 1
+-
+ #include <tesseract/common/macros.h>
+ TESSERACT_COMMON_IGNORE_WARNINGS_PUSH
+ #include <tesseract/collision/vhacd/VHACD.h>
+diff --git a/collision/vhacd/src/convex_decomposition_vhacd.cpp b/collision/vhacd/src/convex_decomposition_vhacd.cpp
+index dae132ea..55efd555 100644
+--- a/collision/vhacd/src/convex_decomposition_vhacd.cpp
++++ b/collision/vhacd/src/convex_decomposition_vhacd.cpp
+@@ -1,3 +1,5 @@
++// Compile the header-only VHACD implementation exactly once, here (not in the public header).
++#define ENABLE_VHACD_IMPLEMENTATION 1
+ #include <tesseract/common/macros.h>
+ TESSERACT_COMMON_IGNORE_WARNINGS_PUSH
+ #include <iomanip>
+diff --git a/common/CMakeLists.txt b/common/CMakeLists.txt
+index 902429ec..23a13e58 100644
+--- a/common/CMakeLists.txt
++++ b/common/CMakeLists.txt
+@@ -1,4 +1,4 @@
+-if(NOT APPLE)
++if(NOT APPLE AND NOT EMSCRIPTEN)
+   find_package(Boost REQUIRED COMPONENTS system filesystem stacktrace_noop OPTIONAL_COMPONENTS stacktrace_backtrace
+                                                                                                stacktrace_basic)
+ else()
+diff --git a/geometry/CMakeLists.txt b/geometry/CMakeLists.txt
+index f106e239..b156b33b 100644
+--- a/geometry/CMakeLists.txt
++++ b/geometry/CMakeLists.txt
+@@ -56,7 +56,14 @@ target_link_libraries(
+          octomath
+          cereal::cereal
+          assimp::assimp
+-  PRIVATE tesseract::tinyvdb)
++)
++if(BUILD_SHARED_LIBS)
++  target_link_libraries(geometry PRIVATE tesseract::tinyvdb)
++else()
++  # Static builds: embed tinyvdb's objects so the (unexported) vendored target is not a link dependency.
++  target_sources(geometry PRIVATE $<TARGET_OBJECTS:tinyvdb_objects>)
++  target_include_directories(geometry SYSTEM PRIVATE $<TARGET_PROPERTY:tinyvdb_objects,INTERFACE_INCLUDE_DIRECTORIES>)
++endif()
+ target_compile_options(geometry PRIVATE ${TESSERACT_COMPILE_OPTIONS_PRIVATE})
+ target_compile_options(geometry PUBLIC ${TESSERACT_COMPILE_OPTIONS_PUBLIC})
+ target_compile_definitions(geometry PRIVATE ${TESSERACT_COMPILE_DEFINITIONS_PRIVATE})
+diff --git a/third_party/tinyvdb/CMakeLists.txt b/third_party/tinyvdb/CMakeLists.txt
+index f0b3cb5c..dc243073 100644
+--- a/third_party/tinyvdb/CMakeLists.txt
++++ b/third_party/tinyvdb/CMakeLists.txt
+@@ -1,7 +1,16 @@
+ # TinyVDB is vendored for the OpenVDB and NanoVDB persistence bridge in geometry. Keep this target private to Tesseract:
+ # it is not installed or exported.
++# In static builds the objects live in an OBJECT library embedded into tesseract_geometry (so nothing extra needs to
++# be exported), and `tinyvdb` is a header-only interface: its symbols come from tesseract_geometry.
++if(BUILD_SHARED_LIBS)
++  set(TINYVDB_IMPL_TARGET tinyvdb)
++  set(TINYVDB_LIBRARY_TYPE STATIC)
++else()
++  set(TINYVDB_IMPL_TARGET tinyvdb_objects)
++  set(TINYVDB_LIBRARY_TYPE OBJECT)
++endif()
+ add_library(
+-  tinyvdb STATIC
++  ${TINYVDB_IMPL_TARGET} ${TINYVDB_LIBRARY_TYPE}
+   tinyvdb_io.c
+   lz4.c
+   miniz.c
+@@ -14,29 +23,33 @@ add_library(
+   tvdb_memory.c
+   tinyvdb_to_nanovdb.c
+   tinyvdb_nanovdb.c)
++if(NOT BUILD_SHARED_LIBS)
++  add_library(tinyvdb INTERFACE)
++  target_include_directories(tinyvdb SYSTEM INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}")
++endif()
+ add_library(tesseract::tinyvdb ALIAS tinyvdb)
+ 
+-target_include_directories(tinyvdb SYSTEM PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
++target_include_directories(${TINYVDB_IMPL_TARGET} SYSTEM PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
+ # Serial task backend: Tesseract does not use TinyVDB's worker threads, so the build needs no thread library.
+-target_compile_definitions(tinyvdb PRIVATE MINIZ_NO_STDIO TINYVDB_THREAD_NONE)
++target_compile_definitions(${TINYVDB_IMPL_TARGET} PRIVATE MINIZ_NO_STDIO TINYVDB_THREAD_NONE)
+ set_source_files_properties(tinyvdb_io.c PROPERTIES COMPILE_DEFINITIONS TINYVDB_IO_IMPLEMENTATION)
+ set_target_properties(
+-  tinyvdb
++  ${TINYVDB_IMPL_TARGET}
+   PROPERTIES C_STANDARD 11
+              C_STANDARD_REQUIRED ON
+              C_EXTENSIONS OFF
+              POSITION_INDEPENDENT_CODE ON)
+ if(NOT WIN32)
+-  target_link_libraries(tinyvdb PUBLIC m)
++  target_link_libraries(${TINYVDB_IMPL_TARGET} PUBLIC m)
+ endif()
+ 
+ # NanoVDB files written by NanoVDB/fVDB are commonly Blosc-compressed; decode them when Blosc is available.
+ find_path(BLOSC_INCLUDE_DIR blosc.h)
+ find_library(BLOSC_LIBRARY blosc)
+ if(BLOSC_INCLUDE_DIR AND BLOSC_LIBRARY)
+-  target_compile_definitions(tinyvdb PRIVATE TVDB_HAVE_BLOSC)
+-  target_include_directories(tinyvdb PRIVATE "${BLOSC_INCLUDE_DIR}")
+-  target_link_libraries(tinyvdb PRIVATE "${BLOSC_LIBRARY}")
++  target_compile_definitions(${TINYVDB_IMPL_TARGET} PRIVATE TVDB_HAVE_BLOSC)
++  target_include_directories(${TINYVDB_IMPL_TARGET} PRIVATE "${BLOSC_INCLUDE_DIR}")
++  target_link_libraries(${TINYVDB_IMPL_TARGET} PRIVATE "${BLOSC_LIBRARY}")
+   set(TESSERACT_TINYVDB_HAS_BLOSC ON CACHE INTERNAL "tinyvdb decodes BLOSC-compressed NanoVDB")
+ else()
+   message(STATUS "Blosc not found: BLOSC-compressed NanoVDB files will be rejected")
+diff --git a/urdf/CMakeLists.txt b/urdf/CMakeLists.txt
+index e6607dd8..2d787a8e 100644
+--- a/urdf/CMakeLists.txt
++++ b/urdf/CMakeLists.txt
+@@ -1,5 +1,8 @@
+ find_package(Boost REQUIRED)
+-find_package(PCL REQUIRED COMPONENTS io)
++option(TESSERACT_URDF_ENABLE_PCL "Support <point_cloud> (PCD files) in URDF via PCL" ON)
++if(TESSERACT_URDF_ENABLE_PCL)
++  find_package(PCL REQUIRED COMPONENTS io)
++endif()
+ 
+ # Some PCL packages export host-specific ISA flags (for example, -march=native and -mavx2). Those flags can change
+ # Eigen's alignment ABI, giving shared Tesseract types different layouts across libraries. PCL is used only by the URDF
+@@ -59,8 +62,12 @@ target_compile_options(urdf PUBLIC ${TESSERACT_COMPILE_OPTIONS_PUBLIC})
+ target_compile_definitions(urdf PRIVATE ${TESSERACT_COMPILE_DEFINITIONS_PRIVATE})
+ target_compile_definitions(urdf PUBLIC ${TESSERACT_COMPILE_DEFINITIONS_PUBLIC})
+ 
+-target_link_libraries(urdf PRIVATE ${PCL_IO_LIBRARIES})
+-target_include_directories(urdf PRIVATE ${PCL_INCLUDE_DIRS})
++if(TESSERACT_URDF_ENABLE_PCL)
++  target_link_libraries(urdf PRIVATE ${PCL_IO_LIBRARIES})
++  target_include_directories(urdf PRIVATE ${PCL_INCLUDE_DIRS})
++else()
++  target_compile_definitions(urdf PRIVATE TESSERACT_URDF_NO_PCL)
++endif()
+ target_compile_definitions(urdf PUBLIC TESSERACT_PARSE_POINT_CLOUDS="ON")
+ 
+ target_include_directories(urdf PUBLIC "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>"
+diff --git a/urdf/src/point_cloud.cpp b/urdf/src/point_cloud.cpp
+index 1afad241..62a6066a 100644
+--- a/urdf/src/point_cloud.cpp
++++ b/urdf/src/point_cloud.cpp
+@@ -37,8 +37,10 @@ TESSERACT_COMMON_IGNORE_WARNINGS_PUSH
+ // translation unit. Any PCL call added to this file must preserve that -- never pass an
+ // Eigen-allocated container into pcl_io to be resized, and do not raise this file's Eigen alignment
+ // above the rest of the workspace to silence the check instead.
++#ifndef TESSERACT_URDF_NO_PCL
+ #define PCL_SILENCE_MALLOC_WARNING 1
+ #include <pcl/io/pcd_io.h>
++#endif
+ #include <tesseract/common/utils.h>
+ #include <tinyxml2.h>
+ #include <octomap/OcTree.h>
+@@ -65,6 +67,13 @@ tesseract::geometry::Octree::Ptr parsePointCloud(const tinyxml2::XMLElement* xml
+     std::throw_with_nested(std::runtime_error("PointCloud: Missing or failed parsing point_cloud attribute "
+                                               "'resolution'!"));
+ 
++#ifdef TESSERACT_URDF_NO_PCL
++  (void)locator;
++  (void)shape_type;
++  (void)prune;
++  std::throw_with_nested(std::runtime_error("PointCloud: '" + filename +
++                                            "' cannot be loaded; tesseract_urdf was built without PCL support"));
++#else
+   auto cloud = std::make_shared<pcl::PointCloud<pcl::PointXYZ>>();
+ 
+   tesseract::common::Resource::Ptr located_resource = locator.locateResource(filename);
+@@ -88,6 +97,7 @@ tesseract::geometry::Octree::Ptr parsePointCloud(const tinyxml2::XMLElement* xml
+                                               "cloud!"));
+ 
+   return geom;
++#endif
+ }
+ 
+ }  // namespace tesseract::urdf
+diff --git a/visualization/test/CMakeLists.txt b/visualization/test/CMakeLists.txt
+index 18a15bc2..eac1f298 100644
+--- a/visualization/test/CMakeLists.txt
++++ b/visualization/test/CMakeLists.txt
+@@ -21,7 +21,12 @@ target_code_coverage(
+ add_gtest_discover_tests(tesseract_visualization_player_unit)
+ add_dependencies(tesseract_visualization_player_unit tesseract::visualization)
+ 
+-add_library(tesseract_visualization_test_plugin SHARED test_visualization_plugin.cpp)
++if(BUILD_SHARED_LIBS)
++  add_library(tesseract_visualization_test_plugin SHARED test_visualization_plugin.cpp)
++else()
++  # Static builds (e.g. WebAssembly): the plugin registers itself at link time instead of being dlopen'ed.
++  add_library(tesseract_visualization_test_plugin STATIC test_visualization_plugin.cpp)
++endif()
+ target_link_libraries(tesseract_visualization_test_plugin PRIVATE tesseract::visualization)
+ target_compile_options(tesseract_visualization_test_plugin PRIVATE ${TESSERACT_COMPILE_OPTIONS_PRIVATE}
+                                                                    ${TESSERACT_COMPILE_OPTIONS_PUBLIC})
+@@ -31,6 +36,10 @@ target_cxx_version(tesseract_visualization_test_plugin PRIVATE VERSION ${TESSERA
+ 
+ add_executable(tesseract_visualization_factory_unit visualization_factory_unit.cpp)
+ target_link_libraries(tesseract_visualization_factory_unit PRIVATE GTest::GTest GTest::Main tesseract::visualization)
++if(NOT BUILD_SHARED_LIBS)
++  target_link_libraries(tesseract_visualization_factory_unit
++                        PRIVATE "$<LINK_LIBRARY:WHOLE_ARCHIVE,tesseract_visualization_test_plugin>")
++endif()
+ target_compile_options(tesseract_visualization_factory_unit PRIVATE ${TESSERACT_COMPILE_OPTIONS_PRIVATE}
+                                                                     ${TESSERACT_COMPILE_OPTIONS_PUBLIC})
+ target_compile_definitions(

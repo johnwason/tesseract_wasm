@@ -1,0 +1,8 @@
+# Build image plus Playwright and Chromium, for browser tests. Tests run with --network=none and serve
+# the page on the container's own loopback.
+FROM localhost/tesseract-wasm-build:latest
+RUN mkdir -p /opt/playwright && cd /opt/playwright && npm init -y >/dev/null \
+ && npm install --no-audit --no-fund @playwright/test@1.49.1 \
+ && PLAYWRIGHT_BROWSERS_PATH=/opt/playwright/browsers npx playwright install --with-deps chromium \
+ && rm -rf /var/lib/apt/lists/* /root/.npm
+ENV PLAYWRIGHT_BROWSERS_PATH=/opt/playwright/browsers NODE_PATH=/opt/playwright/node_modules

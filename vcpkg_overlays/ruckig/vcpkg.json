@@ -1,0 +1,11 @@
+{
+  "name": "ruckig",
+  "version": "0.9.2",
+  "description": "Ruckig (Levi-Armstrong cpack-v0.9.2 fork, matching tesseract_planning's dependencies.repos)",
+  "homepage": "https://github.com/Levi-Armstrong/ruckig",
+  "license": "MIT",
+  "dependencies": [
+    { "name": "vcpkg-cmake", "host": true },
+    { "name": "vcpkg-cmake-config", "host": true }
+  ]
+}
