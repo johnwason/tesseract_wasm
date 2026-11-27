@@ -1,5 +1,9 @@
 # tesseract_wasm
 
+**[Live demo](https://johnwason.github.io/tesseract_wasm/)**: motion planning with Tesseract running entirely in your browser.
+
+[![The demo page after planning an OMPL trajectory for an ABB IRB 2400](docs/demo.png)](https://johnwason.github.io/tesseract_wasm/)
+
 [Tesseract](https://github.com/tesseract-robotics/tesseract) and [tesseract_planning](https://github.com/tesseract-robotics/tesseract_planning), task_composer included, compiled to WebAssembly with Emscripten. They run under node and in the browser.
 
 The demo page runs the whole stack in a browser tab:
